@@ -88,15 +88,19 @@ const MAX_WINDOW_IMAGE_BYTES = 1_200_000
 const MAX_SOUND_BYTES = 1_000_000
 const MAX_UI_PROFILE_BYTES = 4_000_000
 
+const DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i
+const DATA_AUDIO_RE = /^data:audio\/(?:wav|mpeg|mp3|ogg);base64,[A-Za-z0-9+/=]+$/i
+const COLOR_HEX_RE = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i
+
 function validWindowImage(value: any): boolean {
   return typeof value === "string"
-    && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(value)
+    && DATA_IMAGE_RE.test(value)
     && value.length < MAX_WINDOW_IMAGE_BYTES * 1.4
 }
 
 function validSoundData(value: any): boolean {
   return typeof value === "string"
-    && /^data:audio\/(?:wav|mpeg|mp3|ogg);base64,/i.test(value)
+    && DATA_AUDIO_RE.test(value)
     && value.length < MAX_SOUND_BYTES * 1.4
 }
 
@@ -892,6 +896,37 @@ type FoodDraw = {
 
 type BootEvent = { name?: string; at?: string; detail?: string }
 
+type ThemeTokens = {
+  ink?: string
+  muted?: string
+  accent?: string
+  paper?: string
+  card?: string
+  line?: string
+  radius?: number
+  blur?: number
+  alpha?: number
+}
+
+type ThemeAssets = {
+  wallpaper?: string
+  preview?: string
+  sound?: string
+  icons?: Record<string, string>
+}
+
+type ThemePack = {
+  id: string
+  name?: string
+  author?: string
+  license?: string
+  layout?: "desktop" | "phone"
+  tokens?: ThemeTokens
+  assets?: ThemeAssets
+}
+
+type ThemeSummary = Omit<ThemePack, "assets">
+
 type ShellState = {
   ok?: boolean
   shell?: ShellInfo
@@ -906,6 +941,8 @@ type ShellState = {
   food?: FoodManual
   art?: { elation?: string }
   ui_profile?: UiProfile
+  themes?: ThemeSummary[]
+  active_theme_id?: string
   events?: BootEvent[]
   preview?: boolean
 }
@@ -935,6 +972,38 @@ function unwrapResult(envelope: any): Record<string, any> {
   if (envelope.result && typeof envelope.result === "object") return envelope.result
   if (envelope.data && typeof envelope.data === "object") return envelope.data
   return envelope
+}
+
+const THEME_COLOR_VARS: Record<string, string> = {
+  ink: "--ink",
+  muted: "--muted",
+  accent: "--sky",
+  paper: "--paper",
+  card: "--card",
+  line: "--line",
+}
+
+function themeStyle(theme?: ThemePack | null): Record<string, string> {
+  const style: Record<string, string> = {}
+  if (!theme) return style
+  const tokens = theme.tokens || {}
+  for (const key of Object.keys(THEME_COLOR_VARS)) {
+    const value = (tokens as Record<string, unknown>)[key]
+    if (typeof value === "string" && COLOR_HEX_RE.test(value)) style[THEME_COLOR_VARS[key]] = value
+  }
+  if (typeof tokens.radius === "number") style["--ui-radius"] = `${tokens.radius}px`
+  if (typeof tokens.blur === "number") style["--glass-blur"] = String(tokens.blur)
+  if (typeof tokens.alpha === "number") style["--glass-alpha"] = String(tokens.alpha)
+  const wallpaper = theme.assets?.wallpaper
+  if (typeof wallpaper === "string" && DATA_IMAGE_RE.test(wallpaper)) {
+    style["--theme-wallpaper"] = `url("${wallpaper}")`
+  }
+  return style
+}
+
+function themeIcon(theme: ThemePack | null | undefined, viewId: string): string {
+  const value = theme?.assets?.icons?.[viewId]
+  return typeof value === "string" && DATA_IMAGE_RE.test(value) ? value : ""
 }
 
 function formatUptime(seconds: number): string {
@@ -1166,6 +1235,14 @@ const STYLES = `
   background: radial-gradient(ellipse at center, transparent 40%, rgba(68, 148, 191, 0.07) 100%);
   pointer-events: none;
 }
+.ama-root[data-theme-wallpaper="on"] .ama-desktop {
+  background-image:
+    linear-gradient(180deg, rgba(12, 18, 28, 0.10), rgba(12, 18, 28, 0.38)),
+    var(--theme-wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
 .ama-root[data-wallpaper="dots"] .ama-desktop::before {
   background-image: radial-gradient(var(--grid-line) 1.2px, transparent 1.2px);
   background-size: 20px 20px;
@@ -1236,6 +1313,24 @@ const STYLES = `
   animation: ama-window-in .55s cubic-bezier(.2,.8,.2,1) both;
 }
 .ama-window.is-expanded { width: min(1320px, 100%); }
+.ama-root[data-layout="phone"] .ama-window { width: min(460px, 100%); min-height: 620px; }
+.ama-root[data-layout="phone"] .ama-body { grid-template-columns: 1fr; }
+.ama-root[data-layout="phone"] .ama-sidebar {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+.ama-root[data-layout="phone"] .ama-profile,
+.ama-root[data-layout="phone"] .ama-side-bottom { display: none; }
+.ama-root[data-layout="phone"] .ama-nav { display: flex; gap: 4px; }
+.ama-root[data-layout="phone"] .ama-nav-btn { width: auto; flex: 0 0 auto; padding: 7px 9px; }
+.ama-root[data-layout="phone"] .ama-nav-btn > span:last-child { display: none; }
+.ama-root[data-layout="phone"] .ama-content { padding: 16px; }
+.ama-root[data-layout="phone"] .ama-studio-layout { grid-template-columns: 1fr; }
 .ama-desktop.is-expanded { padding: 8px; }
 .ama-desktop.is-expanded .ama-window { width: 100%; height: calc(100vh - 16px); max-height: none; border-radius: 20px; }
 .ama-titlebar {
@@ -1367,6 +1462,7 @@ const STYLES = `
   box-shadow: inset 2px 0 0 var(--sky);
 }
 .ama-nav-glyph { display: grid; place-items: center; width: 19px; height: 19px; border-radius: 7px; background: rgba(255,255,255,.46); font-size: 11px; }
+.ama-app-icon { display: block; width: 17px; height: 17px; object-fit: contain; border-radius: 5px; }
 .ama-theme-dark .ama-nav-glyph { background: rgba(255,255,255,.07); }
 .ama-nav-btn.is-active .ama-nav-glyph { background: #ffffff; box-shadow: 0 2px 8px rgba(56, 166, 219, .15); }
 .ama-theme-dark .ama-nav-btn.is-active .ama-nav-glyph { background: #203d51; }
@@ -2149,6 +2245,21 @@ const STYLES = `
 .ama-studio-export, .ama-studio-import { width: 100%; min-height: 108px; resize: vertical; padding: 8px; border: 1px solid var(--line); border-radius: 9px; outline: none; background: var(--input); color: var(--ink); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 8px; line-height: 1.5; }
 .ama-studio-export:focus, .ama-studio-import:focus { border-color: var(--sky); }
 .ama-studio-io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 9px; }
+.ama-theme-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.ama-theme-message { margin: 7px 0 0; font-size: 10px; color: var(--muted); }
+.ama-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 9px; margin-top: 9px; }
+.ama-theme-card {
+  display: grid;
+  gap: 6px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.ama-theme-card.is-active { border-color: var(--sky); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sky) 18%, transparent); }
+.ama-theme-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ama-theme-card small { color: var(--muted); font-size: 9px; }
+.ama-theme-card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .ama-studio-io-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .ama-studio-message { min-height: 15px; margin: 7px 0 0; color: var(--muted); font-size: 8px; }
 .ama-studio-message.is-ok { color: var(--success); }
@@ -3291,7 +3402,7 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
   const reserved = Array.isArray(bridge.reserved) ? bridge.reserved : []
   const activity = bridge.activity || {}
   const contractVersion = bridge.contract_version || "1.0.0"
-  const version = shell.version || "0.7.0"
+  const version = shell.version || "0.8.0"
   const shellName = shell.name || "Ama Monster OS"
   const hosted = shell.hosted !== false
   const pulseAction = actionById(actions || [], "ama_pulse")
@@ -3307,6 +3418,12 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
   const steamLogoutAction = actionById(actions || [], "ama_steam_logout")
   const tokenAction = actionById(actions || [], "ama_token_prices")
   const uiProfileSaveAction = actionById(actions || [], "ama_ui_profile_save")
+  const themeListAction = actionById(actions || [], "ama_theme_list")
+  const themeImportAction = actionById(actions || [], "ama_theme_import")
+  const themeApplyAction = actionById(actions || [], "ama_theme_apply")
+  const themeDeleteAction = actionById(actions || [], "ama_theme_delete")
+  const themeExportAction = actionById(actions || [], "ama_theme_export")
+  const initialThemes = Array.isArray(safeState.themes) ? safeState.themes as ThemeSummary[] : []
   const initialUiProfile = normalizeUiProfile(safeState.ui_profile)
   const initialTokenRadar = safeState.token_radar || {}
   const initialTokenModels = Array.isArray(initialTokenRadar.models) ? initialTokenRadar.models : []
@@ -3376,6 +3493,14 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
   const [foodBusy, setFoodBusy] = useState(false)
   const [foodMessage, setFoodMessage] = useState("")
   const [uiSaving, setUiSaving] = useState(false)
+  const [themeList, setThemeList] = useState<ThemeSummary[]>(initialThemes)
+  const [themePack, setThemePack] = useState<ThemePack | null>(null)
+  const [appliedThemeId, setAppliedThemeId] = props.useLocalState<string>("ama.theme.active", String(safeState.active_theme_id || ""))
+  const [themeBusy, setThemeBusy] = useState(false)
+  const [themeMessage, setThemeMessage] = useState("")
+  const [themeDownload, setThemeDownload] = useState<{ url: string; name: string } | null>(null)
+  const [themePendingDelete, setThemePendingDelete] = useState("")
+  const [themeBootstrapped, setThemeBootstrapped] = useState(false)
 
   useEffect(() => {
     if (view !== "tokens" || tokenModels.length > 0) return
@@ -3594,6 +3719,133 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
       setUiSaving(false)
     }
   }
+
+  async function loadThemeLibrary() {
+    if (!themeListAction) return
+    try {
+      const result = await callAction(themeListAction, "ama_theme_list", {}, 10000)
+      if (Array.isArray(result.themes)) setThemeList(result.themes as ThemeSummary[])
+      setAppliedThemeId(String(result.active_theme_id || ""))
+    } catch (_error) {
+      // The library is optional; a failed refresh keeps the current list.
+    }
+  }
+
+  async function applyThemePack(themeId: string, quiet = false) {
+    if (!themeApplyAction) return
+    setThemeBusy(true)
+    if (!quiet) setThemeMessage("")
+    try {
+      const result = await callAction(themeApplyAction, "ama_theme_apply", { theme_id: themeId }, 20000)
+      if (result.ok === false) {
+        setThemeMessage(String(result.summary || "") || tr("theme.error", "Theme pack operation failed."))
+        return
+      }
+      const nextTheme = result.theme && typeof result.theme === "object" ? result.theme as ThemePack : null
+      setThemePack(nextTheme)
+      setAppliedThemeId(String(result.active_theme_id || ""))
+      if (Array.isArray(result.themes)) setThemeList(result.themes as ThemeSummary[])
+      if (!quiet) setThemeMessage(String(result.summary || ""))
+    } catch (_error) {
+      setThemeMessage(tr("theme.error", "Theme pack operation failed."))
+    } finally {
+      setThemeBusy(false)
+    }
+  }
+
+  async function importThemePack(file: File) {
+    if (!themeImportAction) return
+    if (file.size > 4 * 1024 * 1024) {
+      setThemeMessage(tr("theme.tooLarge", "Theme packs must stay under 4 MB."))
+      return
+    }
+    setThemeBusy(true)
+    setThemeMessage("")
+    setThemeDownload(null)
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ""))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(file)
+      })
+      const result = await callAction(themeImportAction, "ama_theme_import", { filename: file.name, data }, 30000)
+      if (result.ok === false) {
+        setThemeMessage(String(result.summary || "") || tr("theme.error", "Theme pack operation failed."))
+        return
+      }
+      if (Array.isArray(result.themes)) setThemeList(result.themes as ThemeSummary[])
+      setThemeMessage(String(result.summary || ""))
+      const imported = result.theme && typeof result.theme === "object"
+        ? String((result.theme as ThemeSummary).id || "")
+        : ""
+      if (imported) await applyThemePack(imported, true)
+    } catch (_error) {
+      setThemeMessage(tr("theme.error", "Theme pack operation failed."))
+    } finally {
+      setThemeBusy(false)
+    }
+  }
+
+  async function deleteThemePack(themeId: string) {
+    if (!themeDeleteAction) return
+    setThemeBusy(true)
+    try {
+      const result = await callAction(themeDeleteAction, "ama_theme_delete", { theme_id: themeId }, 10000)
+      if (result.ok === false) {
+        setThemeMessage(String(result.summary || "") || tr("theme.error", "Theme pack operation failed."))
+        return
+      }
+      if (Array.isArray(result.themes)) setThemeList(result.themes as ThemeSummary[])
+      if (appliedThemeId === themeId) {
+        setThemePack(null)
+        setAppliedThemeId("")
+      }
+      setThemeMessage(String(result.summary || ""))
+    } catch (_error) {
+      setThemeMessage(tr("theme.error", "Theme pack operation failed."))
+    } finally {
+      setThemeBusy(false)
+    }
+  }
+
+  async function exportThemePack(themeId: string) {
+    if (!themeExportAction) return
+    setThemeBusy(true)
+    try {
+      const result = await callAction(themeExportAction, "ama_theme_export", { theme_id: themeId }, 15000)
+      if (result.ok === false || !result.data) {
+        setThemeMessage(String(result.summary || "") || tr("theme.error", "Theme pack operation failed."))
+        return
+      }
+      setThemeDownload({
+        url: `data:application/zip;base64,${String(result.data)}`,
+        name: String(result.filename || `${themeId}.amatheme`),
+      })
+      setThemeMessage(String(result.summary || ""))
+    } catch (_error) {
+      setThemeMessage(tr("theme.error", "Theme pack operation failed."))
+    } finally {
+      setThemeBusy(false)
+    }
+  }
+
+  function requestDeleteTheme(themeId: string) {
+    if (themePendingDelete !== themeId) {
+      setThemePendingDelete(themeId)
+      setThemeMessage(tr("theme.confirmDelete", "Click delete again to remove \u201c{name}\u201d.").replace("{name}", themeId))
+      return
+    }
+    setThemePendingDelete("")
+    void deleteThemePack(themeId)
+  }
+
+  useEffect(() => {
+    if (themeBootstrapped || !themeApplyAction) return
+    const saved = String(safeState.active_theme_id || "")
+    setThemeBootstrapped(true)
+    if (saved) void applyThemePack(saved, true)
+  }, [themeApplyAction, themeBootstrapped])
 
   function resetUiProfile() {
     const next = { ...DEFAULT_UI_PROFILE, name: uiProfile.name }
@@ -4437,18 +4689,23 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
     ? new Date(tokenUpdatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
     : "—"
 
-  const nav = VIEWS.map((item) => (
-    <button
-      key={item.id}
-      type="button"
-      className={`ama-nav-btn${activeView === item.id ? " is-active" : ""}`}
-      aria-current={activeView === item.id ? "page" : undefined}
-      onClick={() => changeView(item.id)}
-    >
-      <span className="ama-nav-glyph" aria-hidden="true">{item.glyph}</span>
-      <span>{tr(item.key, item.id)}</span>
-    </button>
-  ))
+  const nav = VIEWS.map((item) => {
+    const icon = themeIcon(themePack, item.id)
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={`ama-nav-btn${activeView === item.id ? " is-active" : ""}`}
+        aria-current={activeView === item.id ? "page" : undefined}
+        onClick={() => changeView(item.id)}
+      >
+        <span className="ama-nav-glyph" aria-hidden="true">
+          {icon ? <img className="ama-app-icon" src={icon} alt="" /> : item.glyph}
+        </span>
+        <span>{tr(item.key, item.id)}</span>
+      </button>
+    )
+  })
 
   const titlebar = (
     <header className="ama-titlebar">
@@ -6783,6 +7040,88 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
           </div>
         </div>
       </section>
+
+      <section className="ama-panel" style={{ marginTop: "12px" } as any}>
+        <div className="ama-panel-head">
+          <div>
+            <h2 className="ama-panel-title">{tr("studio.themes", "Theme library")}</h2>
+            <p className="ama-panel-hint">{tr("studio.themeHint", "Import a .amatheme pack: theme.json plus images and a sound. No code is executed.")}</p>
+          </div>
+          <span className="ama-badge is-muted">.amatheme</span>
+        </div>
+        <div className="ama-theme-bar">
+          <label className="ama-file-button">
+            {tr("theme.import", "Import .amatheme")}
+            <input
+              className="ama-file-input"
+              type="file"
+              accept=".amatheme,application/zip,application/x-zip-compressed"
+              onChange={(event: any) => {
+                const file = event.target.files && event.target.files[0]
+                if (file) void importThemePack(file)
+                event.target.value = ""
+              }}
+            />
+          </label>
+          <button type="button" className="ama-web-chip" disabled={themeBusy} onClick={() => void loadThemeLibrary()}>
+            {tr("theme.refresh", "Refresh")}
+          </button>
+          {appliedThemeId ? (
+            <button type="button" className="ama-web-chip" disabled={themeBusy} onClick={() => void applyThemePack("")}>
+              {tr("theme.clear", "Exit theme")}
+            </button>
+          ) : null}
+          {themeDownload ? (
+            <FileDownload
+              href={themeDownload.url}
+              label={tr("theme.download", "Download .amatheme")}
+              filename={themeDownload.name}
+              className="ama-web-open"
+            />
+          ) : null}
+        </div>
+        <p className="ama-theme-message">{themeMessage || tr("theme.fileHint", "PNG/JPG/WebP wallpaper and icons, OGG/WAV/MP3 sound; up to 30 themes.")}</p>
+        {themeList.length === 0 ? (
+          <p className="ama-studio-note">{tr("theme.empty", "No theme packs installed yet.")}</p>
+        ) : (
+          <div className="ama-theme-grid">
+            {themeList.map((item) => {
+              const isActive = item.id === appliedThemeId
+              return (
+                <div key={item.id} className={`ama-theme-card${isActive ? " is-active" : ""}`}>
+                  <div className="ama-theme-card-head">
+                    <strong>{item.name || item.id}</strong>
+                    <span className={`ama-badge ${isActive ? "is-mint" : "is-muted"}`}>
+                      {isActive ? tr("theme.active", "Active") : (item.layout === "phone" ? "phone" : "desktop")}
+                    </span>
+                  </div>
+                  <small>{item.author || tr("theme.unknownAuthor", "Unknown author")} · {item.license || "—"}</small>
+                  <div className="ama-theme-card-actions">
+                    <button
+                      type="button"
+                      className="ama-web-chip"
+                      disabled={themeBusy || isActive}
+                      onClick={() => void applyThemePack(item.id)}
+                    >{tr("theme.apply", "Apply")}</button>
+                    <button
+                      type="button"
+                      className="ama-web-chip"
+                      disabled={themeBusy}
+                      onClick={() => void exportThemePack(item.id)}
+                    >{tr("theme.export", "Export")}</button>
+                    <button
+                      type="button"
+                      className="ama-web-chip"
+                      disabled={themeBusy}
+                      onClick={() => requestDeleteTheme(item.id)}
+                    >{tr("theme.delete", "Delete")}</button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
     </>
   )
 
@@ -6798,6 +7137,8 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
     "--window-bg": windowBackgroundValue(uiProfile),
     "--elation-art": artPayload.elation ? `url("${artPayload.elation}")` : "none",
   } as any
+
+  const themeVars = themeStyle(themePack)
 
   const footer = (
     <footer className="ama-footer">
@@ -6846,7 +7187,9 @@ export default function AmaMonsterOsPanel(props: PluginSurfaceProps<ShellState>)
       data-density={uiProfile.density}
       data-material={uiProfile.material}
       data-radius={uiProfile.radius === DEFAULT_UI_PROFILE.radius ? "default" : "custom"}
-      style={uiStyle}
+      data-layout={themePack?.layout === "phone" ? "phone" : "desktop"}
+      data-theme-wallpaper={themePack?.assets?.wallpaper ? "on" : "off"}
+      style={{ ...uiStyle, ...themeVars }}
       onClick={handleSelectSound}
     >
       <style>{STYLES}</style>

@@ -10,6 +10,8 @@ reuse the window and runtime with a different system port.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 from typing import Any
 
@@ -29,6 +31,18 @@ from .food_manual import food_manual_payload
 from .shell_runtime import SHELL_CHANNEL, SHELL_DISPLAY_VERSION, SHELL_NAME, AmaOsRuntime
 from .steam_account import SteamAccountService
 from .system_port import NekoHostSystemPort
+from .theme_pack import (
+    MAX_THEMES,
+    MAX_ZIP_BYTES,
+    ThemeError,
+    delete_theme,
+    export_theme,
+    install_pack,
+    list_themes,
+    load_theme,
+    read_active_theme,
+    write_active_theme,
+)
 from .token_radar import TokenPriceService
 from .ui_profile import (
     MAX_UI_PROFILE_BYTES,
@@ -181,6 +195,42 @@ CODEX_SYNC_SCHEMA: dict[str, Any] = {
     "properties": {},
 }
 
+THEME_IMPORT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "filename": {
+            "type": "string",
+            "description": "Original .amatheme file name, for display only.",
+        },
+        "data": {
+            "type": "string",
+            "description": "Base64 of the .amatheme zip (data: URLs are also accepted).",
+        },
+    },
+    "required": ["data"],
+}
+
+THEME_ID_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "theme_id": {
+            "type": "string",
+            "description": "Installed theme id.",
+        },
+    },
+    "required": ["theme_id"],
+}
+
+THEME_APPLY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "theme_id": {
+            "type": "string",
+            "description": "Theme id to apply; omit or leave empty to clear the active theme.",
+        },
+    },
+}
+
 TOKEN_PRICES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -285,6 +335,13 @@ class AmaMonsterOsPlugin(NekoPluginBase):
         except Exception as exc:
             self.logger.warning("Could not build the codex summary: %s", exc)
         self._runtime.set_food(food_manual_payload())
+        try:
+            themes = await asyncio.to_thread(list_themes, self.data_path("themes"))
+            active_theme = await asyncio.to_thread(read_active_theme, self.data_path())
+            self._runtime.set_themes(themes)
+            self._runtime.set_active_theme(active_theme)
+        except Exception as exc:
+            self.logger.warning("Could not load the theme library: %s", exc)
         try:
             status = await asyncio.to_thread(self._steam_account().status)
             self._runtime.set_steam_account(status)
@@ -978,6 +1035,250 @@ class AmaMonsterOsPlugin(NekoPluginBase):
             ).replace("{name}", str(recipe.get("name") or ""))
         )
         return Ok({**result, "summary": summary})
+
+    # ------------------------------------------------------------------
+    # Theme packs (.amatheme)
+    # ------------------------------------------------------------------
+
+    def _themes_dir(self):
+        return self.data_path("themes")
+
+    async def _theme_library(self) -> list[dict[str, Any]]:
+        themes = await asyncio.to_thread(list_themes, self._themes_dir())
+        self._runtime.set_themes(themes)
+        return themes
+
+    @ui.action(
+        id="ama_theme_list",
+        label=tr("actions.theme_list.label", default="Theme library"),
+        icon="refresh",
+        tone="default",
+        order=46,
+        refresh_context=False,
+    )
+    @plugin_entry(
+        id="ama_theme_list",
+        name=tr("entries.theme_list.name", default="List theme packs"),
+        description=tr(
+            "entries.theme_list.description",
+            default="List the installed .amatheme theme packs and which one is active.",
+        ),
+        input_schema=PULSE_SCHEMA,
+        llm_result_fields=["summary"],
+        timeout=10,
+        metadata={"agent_hidden": True},
+    )
+    async def ama_theme_list(self, **_):
+        themes = await self._theme_library()
+        return Ok({
+            "ok": True,
+            "themes": themes,
+            "active_theme_id": self._runtime.active_theme_id,
+            "count": len(themes),
+            "max": MAX_THEMES,
+            "summary": self.i18n.t(
+                "entries.theme_list.summary",
+                default="Installed themes: {count}/{max}.",
+            ).replace("{count}", str(len(themes))).replace("{max}", str(MAX_THEMES)),
+        })
+
+    @ui.action(
+        id="ama_theme_import",
+        label=tr("actions.theme_import.label", default="Import theme pack"),
+        icon="refresh",
+        tone="primary",
+        order=47,
+        refresh_context=False,
+    )
+    @plugin_entry(
+        id="ama_theme_import",
+        name=tr("entries.theme_import.name", default="Import theme pack"),
+        description=tr(
+            "entries.theme_import.description",
+            default="Validate and install a .amatheme theme pack from base64 bytes. Nothing in the archive is executed.",
+        ),
+        input_schema=THEME_IMPORT_SCHEMA,
+        llm_result_fields=["summary"],
+        timeout=20,
+        metadata={"agent_hidden": True},
+    )
+    async def ama_theme_import(self, filename: Any = "", data: Any = "", **_):
+        if not isinstance(data, str) or not data.strip():
+            return Ok({
+                "ok": False,
+                "error": "empty_data",
+                "summary": self.i18n.t("theme.importEmpty", default="The theme pack is empty."),
+            })
+        encoded = data.strip()
+        if encoded.startswith("data:"):
+            encoded = encoded.split(",", 1)[-1]
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            return Ok({
+                "ok": False,
+                "error": "bad_base64",
+                "summary": self.i18n.t("theme.importBad", default="The theme pack is not valid base64."),
+            })
+        if len(raw) > MAX_ZIP_BYTES:
+            return Ok({
+                "ok": False,
+                "error": "too_large",
+                "summary": self.i18n.t("theme.importTooLarge", default="The theme pack is larger than 4 MB."),
+            })
+        try:
+            meta = await asyncio.to_thread(install_pack, raw, self._themes_dir())
+        except ThemeError as exc:
+            return Ok({"ok": False, "error": "invalid_pack", "summary": str(exc)})
+        except OSError as exc:
+            self.logger.warning("Could not store theme pack: %s", exc)
+            return Ok({
+                "ok": False,
+                "error": "store_failed",
+                "summary": self.i18n.t("theme.error", default="The theme pack could not be stored."),
+            })
+        themes = await self._theme_library()
+        name = str(meta.get("name") or meta.get("id") or "")
+        return Ok({
+            "ok": True,
+            "theme": meta,
+            "themes": themes,
+            "active_theme_id": self._runtime.active_theme_id,
+            "summary": self.i18n.t(
+                "theme.imported",
+                default="Imported theme \u201c{name}\u201d.",
+            ).replace("{name}", name),
+        })
+
+    @ui.action(
+        id="ama_theme_apply",
+        label=tr("actions.theme_apply.label", default="Apply theme pack"),
+        icon="refresh",
+        tone="primary",
+        order=48,
+        refresh_context=True,
+    )
+    @plugin_entry(
+        id="ama_theme_apply",
+        name=tr("entries.theme_apply.name", default="Apply theme pack"),
+        description=tr(
+            "entries.theme_apply.description",
+            default="Apply an installed theme pack (or clear it with an empty id) and return its tokens and image assets as data URLs.",
+        ),
+        input_schema=THEME_APPLY_SCHEMA,
+        llm_result_fields=["summary"],
+        timeout=20,
+        metadata={"agent_hidden": True},
+    )
+    async def ama_theme_apply(self, theme_id: Any = "", **_):
+        target = str(theme_id or "").strip()
+        if not target:
+            await asyncio.to_thread(write_active_theme, self.data_path(), "")
+            self._runtime.set_active_theme("")
+            return Ok({
+                "ok": True,
+                "theme": None,
+                "active_theme_id": "",
+                "themes": await self._theme_library(),
+                "summary": self.i18n.t("theme.clearDone", default="Active theme cleared."),
+            })
+        try:
+            theme = await asyncio.to_thread(load_theme, self._themes_dir(), target)
+        except ThemeError as exc:
+            return Ok({"ok": False, "error": "invalid_theme", "summary": str(exc)})
+        await asyncio.to_thread(write_active_theme, self.data_path(), target)
+        self._runtime.set_active_theme(target)
+        name = str(theme.get("name") or target)
+        return Ok({
+            "ok": True,
+            "theme": theme,
+            "active_theme_id": target,
+            "themes": await self._theme_library(),
+            "summary": self.i18n.t(
+                "theme.applied",
+                default="Applied theme \u201c{name}\u201d.",
+            ).replace("{name}", name),
+        })
+
+    @ui.action(
+        id="ama_theme_delete",
+        label=tr("actions.theme_delete.label", default="Delete theme pack"),
+        icon="refresh",
+        tone="default",
+        order=49,
+        refresh_context=False,
+    )
+    @plugin_entry(
+        id="ama_theme_delete",
+        name=tr("entries.theme_delete.name", default="Delete theme pack"),
+        description=tr(
+            "entries.theme_delete.description",
+            default="Delete one installed theme pack; clearing the active theme if it was the deleted one.",
+        ),
+        input_schema=THEME_ID_SCHEMA,
+        llm_result_fields=["summary"],
+        timeout=10,
+        metadata={"agent_hidden": True},
+    )
+    async def ama_theme_delete(self, theme_id: Any = "", **_):
+        target = str(theme_id or "").strip()
+        try:
+            await asyncio.to_thread(delete_theme, self._themes_dir(), target)
+        except ThemeError as exc:
+            return Ok({"ok": False, "error": "invalid_theme", "summary": str(exc)})
+        except OSError as exc:
+            self.logger.warning("Could not delete theme pack: %s", exc)
+            return Ok({"ok": False, "error": "delete_failed", "summary": self.i18n.t("theme.error", default="The theme pack could not be deleted.")})
+        if self._runtime.active_theme_id == target:
+            await asyncio.to_thread(write_active_theme, self.data_path(), "")
+            self._runtime.set_active_theme("")
+        return Ok({
+            "ok": True,
+            "active_theme_id": self._runtime.active_theme_id,
+            "themes": await self._theme_library(),
+            "summary": self.i18n.t("theme.deleted", default="Theme deleted."),
+        })
+
+    @ui.action(
+        id="ama_theme_export",
+        label=tr("actions.theme_export.label", default="Export theme pack"),
+        icon="refresh",
+        tone="default",
+        order=50,
+        refresh_context=False,
+    )
+    @plugin_entry(
+        id="ama_theme_export",
+        name=tr("entries.theme_export.name", default="Export theme pack"),
+        description=tr(
+            "entries.theme_export.description",
+            default="Rebuild a shareable .amatheme zip from an installed theme and return it as base64.",
+        ),
+        input_schema=THEME_ID_SCHEMA,
+        llm_result_fields=["summary"],
+        timeout=15,
+        metadata={"agent_hidden": True},
+    )
+    async def ama_theme_export(self, theme_id: Any = "", **_):
+        target = str(theme_id or "").strip()
+        try:
+            raw = await asyncio.to_thread(export_theme, self._themes_dir(), target)
+        except ThemeError as exc:
+            return Ok({"ok": False, "error": "invalid_theme", "summary": str(exc)})
+        except OSError as exc:
+            self.logger.warning("Could not export theme pack: %s", exc)
+            return Ok({"ok": False, "error": "export_failed", "summary": self.i18n.t("theme.error", default="The theme pack could not be exported.")})
+        size_kb = max(1, round(len(raw) / 1024))
+        return Ok({
+            "ok": True,
+            "filename": f"{target}.amatheme",
+            "data": base64.b64encode(raw).decode("ascii"),
+            "size": len(raw),
+            "summary": self.i18n.t(
+                "theme.exported",
+                default="Theme pack ready: {name} ({size} KB).",
+            ).replace("{name}", target).replace("{size}", str(size_kb)),
+        })
 
     # ------------------------------------------------------------------
     # Future integration surface

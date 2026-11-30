@@ -9,10 +9,14 @@ its entries exercised without a running N.E.K.O host.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
+import io
+import json
 import logging
 import sys
 import types
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -211,7 +215,7 @@ def test_contract_entry_returns_the_versioned_contract(plugin: Any) -> None:
     contract = result.value["contract"]
     assert contract["contract_id"] == "ama.system.bridge"
     assert contract["contract_version"] == "1.0.0"
-    assert result.value["version"] == "0.7.0"
+    assert result.value["version"] == "0.8.0"
 
 
 def test_panel_only_entries_are_hidden_from_the_agent() -> None:
@@ -223,6 +227,11 @@ def test_panel_only_entries_are_hidden_from_the_agent() -> None:
         "ama_steam_logout",
         "ama_ui_profile_save",
         "ama_arknights_sync",
+        "ama_theme_list",
+        "ama_theme_import",
+        "ama_theme_apply",
+        "ama_theme_delete",
+        "ama_theme_export",
     ):
         assert ENTRIES[name].get("metadata", {}).get("agent_hidden") is True, name
 
@@ -234,3 +243,49 @@ def test_no_argument_entries_use_their_own_schema() -> None:
     sync_schema = ENTRIES["ama_arknights_sync"]["input_schema"]
     assert logout_schema["properties"] == {}
     assert sync_schema["properties"] == {}
+
+
+def _theme_pack() -> str:
+    theme = {
+        "format": "ama.theme.pack",
+        "version": 2,
+        "id": "test-theme",
+        "name": "Test theme",
+        "tokens": {"accent": "#7c5cff", "radius": 18},
+        "assets": {"wallpaper": "wall.png"},
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("theme.json", json.dumps(theme))
+        zf.writestr("wall.png", b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def test_theme_entries_round_trip(plugin: Any) -> None:
+    imported = asyncio.run(plugin.ama_theme_import(filename="test.amatheme", data=_theme_pack()))
+    assert imported.value["ok"] is True
+    assert imported.value["theme"]["id"] == "test-theme"
+
+    applied = asyncio.run(plugin.ama_theme_apply(theme_id="test-theme"))
+    assert applied.value["ok"] is True
+    assert applied.value["theme"]["assets"]["wallpaper"].startswith("data:image/png;base64,")
+
+    listing = asyncio.run(plugin.ama_theme_list())
+    assert listing.value["active_theme_id"] == "test-theme"
+    assert [item["id"] for item in listing.value["themes"]] == ["test-theme"]
+
+    exported = asyncio.run(plugin.ama_theme_export(theme_id="test-theme"))
+    assert exported.value["ok"] is True
+    assert exported.value["filename"] == "test-theme.amatheme"
+    assert exported.value["data"]
+
+    deleted = asyncio.run(plugin.ama_theme_delete(theme_id="test-theme"))
+    assert deleted.value["ok"] is True
+    assert deleted.value["themes"] == []
+    assert deleted.value["active_theme_id"] == ""
+
+
+def test_theme_import_rejects_bad_base64(plugin: Any) -> None:
+    result = asyncio.run(plugin.ama_theme_import(filename="x.amatheme", data="not base64!!"))
+    assert result.value["ok"] is False
+    assert result.value["error"] == "bad_base64"

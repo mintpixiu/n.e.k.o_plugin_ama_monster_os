@@ -1,6 +1,6 @@
 # N.E.K.O Ama Monster OS
 
-> **0.7.0 Stable** · a NEKO-styled shell window for Project N.E.K.O, with live
+> **0.8.0 Stable** · a NEKO-styled shell window for Project N.E.K.O, with live
 > web search, a Steam price radar, a token price radar, an offline food manual,
 > and a versioned system bridge reserved for a future standalone build.
 
@@ -8,7 +8,7 @@
 
 This is the first window of **Ama Monster OS**, not a finished operating
 system. It runs as a normal N.E.K.O Hosted TSX plugin and is honest about what
-0.7.0 contains.
+0.8.0 contains.
 
 ## What is real in this version
 
@@ -67,6 +67,11 @@ system. It runs as a normal N.E.K.O Hosted TSX plugin and is honest about what
   Profiles are saved in the plugin data folder and can be exported/imported as JSON,
   and the current look can be exported as a shareable **theme pack**
   (`ama.ui.theme` JSON: material + colours + sound) and imported back.
+- A **theme pack library** for `.amatheme` files: a zip with `theme.json` plus
+  wallpaper, per-room icons, a selection sound and a desktop/phone layout. The
+  backend validates colors, numbers, magic bytes and size limits in memory,
+  rewrites asset names, and never executes anything from the archive. Installed
+  themes can be applied, exported again, or deleted from the Studio.
 - A **Pulse check** action that calls the Python plugin and refreshes the
   context through the real Hosted UI bridge.
 - A stable, versioned contract (`ama.system.bridge` v1.0.0) and a `SystemPort`
@@ -246,6 +251,33 @@ validator before it is written to disk.
 **Step-by-step tutorial:** [docs/ui-studio.md](docs/ui-studio.md) — covers making
 a profile, hand-writing JSON, exporting, importing, backups, and troubleshooting.
 
+## Theme packs (`.amatheme`)
+
+The Studio also has a **Theme library**. A theme pack is a zip that carries
+`theme.json` plus optional wallpaper, per-room icons and a selection sound:
+
+```text
+neon-night.amatheme
+├─ theme.json
+├─ wall.png
+├─ tick.ogg
+└─ icons/web.png
+```
+
+Colors only accept `#rrggbb`/`#rrggbbaa`, numbers are clamped (`radius` 0–40,
+`blur` 0–40, `alpha` 0.2–1.0), layout is `desktop` or `phone`, images must be
+PNG/JPG/WebP and sounds OGG/WAV/MP3. The importer rejects path traversal,
+duplicate entries, symlinks, encrypted members and extension/content mismatches;
+archive file names are never trusted — assets are rewritten to fixed names. It
+never executes code from a pack.
+
+Applied themes override the accent, ink, card, line and paper colors, corner
+radius, glass blur/alpha and the desktop wallpaper; per-room icons replace the
+sidebar glyphs. Up to 30 themes are stored under the plugin data folder and the
+active choice is remembered.
+
+**Format and limits:** [docs/theme-pack.md](docs/theme-pack.md).
+
 ## Corners: continuous curvature (G2)
 
 `border-radius` alone joins a straight edge to a circular arc, so the curvature
@@ -311,7 +343,7 @@ continuously into the straight edge (G2).
 - Live food-delivery prices, coupon scraping, real store addresses, route
   planning, or automatic coupon claiming/ordering. The food room is an offline
   editorial snapshot.
-- Any Market publication. The **0.6.12** GitHub Release is live; the 0.7.0
+- Any Market publication. The **0.6.12** GitHub Release is live; the 0.8.0
   release and the Market Stable submission remain manual.
 
 ## Install and open the window
@@ -395,6 +427,7 @@ ama_monster_os/
 ├── docs/preview-studio-image.png imported window image preview
 ├── docs/ui-studio.md            appearance & import/export tutorial
 ├── docs/food-manual.md          offline food manual and coupon guide
+├── docs/theme-pack.md           .amatheme format, limits and usage
 ├── i18n/                       8 locale files
 └── tests/                      contract, runtime, web, manifest, food, i18n, UI checks
 ```
@@ -425,16 +458,16 @@ python -m pytest tests
 ```
 
 See [PUBLISHING.md](PUBLISHING.md) for the Stable release and Market submission
-notes. The latest GitHub Release is `v0.6.12`; 0.7.0 is prepared but not yet
+notes. The latest GitHub Release is `v0.6.12`; 0.8.0 is prepared but not yet
 tagged. Market notification remains manual.
 
 ## Versioning and release
 
-- Manifest version: `0.7.0`
-- Display version: **0.7.0**
+- Manifest version: `0.8.0`
+- Display version: **0.8.0**
 - Release channel: **Stable**
 - Latest published GitHub Release: **v0.6.12**
-- Next release: **v0.7.0** (prepared, not tagged)
+- Next release: **v0.8.0** (prepared, not tagged)
 - Market: **not submitted**; the Stable channel submission is manual
 
 ## Credits

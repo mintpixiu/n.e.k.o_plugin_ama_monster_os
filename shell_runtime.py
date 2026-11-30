@@ -60,8 +60,8 @@ except ImportError:  # pragma: no cover - direct test import fallback
     from ui_profile import DEFAULT_UI_PROFILE, normalize_ui_profile  # type: ignore[no-redef]
 
 SHELL_NAME = "Ama Monster OS"
-SHELL_VERSION = "0.7.0"
-SHELL_DISPLAY_VERSION = "0.7.0"
+SHELL_VERSION = "0.8.0"
+SHELL_DISPLAY_VERSION = "0.8.0"
 SHELL_CHANNEL = "Stable"
 SHELL_CODENAME = "Ama-01"
 _MAX_QUERY_CHARS = 200
@@ -205,6 +205,8 @@ class AmaOsRuntime:
             "summary": {"platforms": 0, "brands": 0, "dishes": 0},
         }
         self._recent_food: list[str] = []
+        self._themes: list[dict[str, Any]] = []
+        self._active_theme_id = ""
         self._deals_offset = 0
         self._free_shelf_offset = 0
         self._free_shelf: tuple[list[dict[str, Any]], int, int] = ([], 1, 1)
@@ -339,6 +341,22 @@ class AmaOsRuntime:
         if isinstance(manual, Mapping):
             self._food = {str(key): value for key, value in manual.items()}
         return dict(self._food)
+
+    def set_themes(self, themes: Any) -> list[dict[str, Any]]:
+        self._themes = [dict(item) for item in themes if isinstance(item, Mapping)] if isinstance(themes, list) else []
+        return [dict(item) for item in self._themes]
+
+    def set_active_theme(self, theme_id: Any) -> str:
+        self._active_theme_id = str(theme_id or "")[:40]
+        return self._active_theme_id
+
+    @property
+    def themes(self) -> list[dict[str, Any]]:
+        return [dict(item) for item in self._themes]
+
+    @property
+    def active_theme_id(self) -> str:
+        return self._active_theme_id
 
     def draw_food(self, avoid: str = "", category: str = "") -> dict[str, Any]:
         """Draw one meal choice and record it in the shell journal.
@@ -486,6 +504,8 @@ class AmaOsRuntime:
             },
             "events": [event.as_dict() for event in self._events[-8:]],
             "ui_profile": dict(self._ui_profile),
+            "themes": [dict(item) for item in self._themes],
+            "active_theme_id": self._active_theme_id,
             "art": ui_art_payload(),
             "token_radar": dict(self._token_radar),
             "codex": dict(self._codex),

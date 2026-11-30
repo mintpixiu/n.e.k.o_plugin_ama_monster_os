@@ -6,7 +6,7 @@
 - name: `N.E.K.O Ama Monster OS`
 - entry: `plugin.plugins.ama_monster_os:AmaMonsterOsPlugin`
 - main class: `AmaMonsterOsPlugin`
-- version: `0.7.0` (displayed as **0.7.0**)
+- version: `0.8.0` (displayed as **0.8.0**)
 
 ## Purpose
 
@@ -30,6 +30,7 @@ from the first version.
 - A curated, versioned free-to-play shelf (18 titles in 3 rotating groups) with fixed Steam store links.
 - Rotating sale-pick batches: a 60-deal candidate pool is filtered to ~50 titles and split into 10 groups, so refresh returns different games.
 - A **UI Studio** with presets, accent colour, light/dark theme, **window background**, desktop backdrop pattern, radius, density, window title/glyph, a **2–30 colour gradient builder**, **Steam-style selection sounds with custom sound import**, live preview, persistent profile, JSON import/export, and shareable **theme packs** (`ama.ui.theme`: material + colours + sound) with import/export.
+- A **theme pack library** (`.amatheme`): a zip with `theme.json`, optional wallpaper, per-room icons, a selection sound and a `desktop`/`phone` layout. `theme_pack.py` validates colors/numbers/magic bytes and limits in memory, rewrites asset names, stores packs under `data/themes/<id>/`, and supports import / list / apply / export / delete. Nothing from an archive is executed.
 - An **offline Arknights operator codex** (81 entries) with class, rarity, faction, race and tags. Data is bundled text only: no official artwork, voice lines, story text or wiki copy, and no runtime fetching.
 - **Six materials** — glass, metal, cream, ink, elation (欢愉·啊哈: full-window Aha skin with original SVG artwork — storm, red/black playing cards, ribbons, page glow — drawn by `ui_art.py`), solid — controlled by `material`, `glass_blur` and `glass_alpha` in the UI profile. All are pure CSS/inline SVG (no remote assets, no injected styles).
 - A **Token radar** for 10 providers and 20 models, using the public models.dev list-price catalog; it polls every 60 seconds, persists daily OHLC candles, and explicitly distinguishes DeepSeek peak/off-peak pricing from flat providers.
@@ -75,7 +76,7 @@ from the first version.
 
 - A general browser or arbitrary-URL reader; only search is implemented.
 - Live food-delivery prices, coupon scraping, real store addresses, route planning, or automatic coupon claiming/ordering.
-- Steam library, achievements, wallet, friends, or inventory in 0.7.0. Sign-in is limited to the public OpenID profile.
+- Steam library, achievements, wallet, friends, or inventory in 0.8.0. Sign-in is limited to the public OpenID profile.
 - Native desktop windows, process control, filesystem browsing, voice pipeline, real chat/memory/tool/style modules.
 - Any claim that the preview is a complete operating system.
 - Publishing to the N.E.K.O Market. The repository owner publishes manually.
@@ -93,8 +94,9 @@ from the first version.
 - food manual: versioned `food_manual.py` offline snapshot (5 platforms, 16 chain brands, 24 dish choices); `runtime.draw_food()` picks one dish and attaches platform, coupon, price and arrival notes; no network, no store addresses
 - cook catalog: bundled `cook_recipes.json` snapshot of the open-source 食用手册 dataset (887 recipes, 87 ingredients, 8 tools); `runtime.search_recipes(foods, tool, mode, limit)` and `runtime.random_recipe()`; recipe rows stay out of the snapshot
 - UI profile: `ui_profile.py` schema, persisted to `data/ui_profile.json`, exported as `ama.ui.profile` JSON, plus `ama.ui.theme` theme-pack export/import
-- UI surfaces: one `panel` (`ui/panel.tsx`), five Markdown guides, one Markdown docs page
-- state/config: read-only snapshot plus in-memory last search and price lookup; no persistent config in 0.7.0
+- theme packs: `theme_pack.py` (stdlib only) validates `.amatheme` zips in memory, installs under `data/themes/<id>/`, tracks the active id in `data/theme_active.json`; entries `ama_theme_list/import/apply/delete/export` are panel-only (`agent_hidden`)
+- UI surfaces: one `panel` (`ui/panel.tsx`), six Markdown guides, one Markdown docs page
+- state/config: read-only snapshot plus in-memory last search and price lookup; no persistent config in 0.8.0
 - lifecycle/background work: startup/shutdown only; no timers or background tasks
 - external integrations: N.E.K.O web search plugin, Bing RSS fallback, CheapShark price API
 
@@ -163,5 +165,10 @@ plugins such as `lifekit` and `mcp_adapter`.
   the recipe fits the user's kitchen.
 - Window chrome controls are presentation state inside one hosted panel; they
   do not control the N.E.K.O application window.
-- Version `0.7.0` is a Stable release; the user publishes manually with their
+- Theme packs are data-only: no code, no CSS strings, no remote URLs. Images and
+  sounds are verified by magic bytes and copied under generated names, so an
+  archive path can never decide what lands on disk. The wallpapers are exposed
+  to the panel as bounded data URLs; themes are capped at 4 MB / 12 MB unpacked,
+  1.2 MB per image, 1 MB per sound and 30 installed themes.
+- Version `0.8.0` is a Stable release; the user publishes manually with their
   own tag and Market confirmation.

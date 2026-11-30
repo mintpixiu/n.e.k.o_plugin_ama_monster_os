@@ -1,15 +1,16 @@
 # Publishing Ama Monster OS
 
-**Status: 0.7.0 Stable is prepared but not tagged yet.** The latest published
+**Status: 0.8.0 Stable is prepared but not tagged yet.** The latest published
 release is 0.6.12; the Market submission is still manual and has not been
-created. The 0.7.0 tree also carries the post-review fixes: one long-lived
+created. The 0.8.0 tree also carries the post-review fixes: one long-lived
 Steam login service, non-blocking Steam probes, strict OpenID callback
 validation, panel-only entries hidden from the agent, and a plugin-level
-integration test.
+integration test. 0.8.0 adds the `.amatheme` theme pack library (import /
+apply / export / delete) with its own validator and tests.
 
-- Version: `0.7.0` (displayed as **0.7.0**)
+- Version: `0.8.0` (displayed as **0.8.0**)
 - Channel: **stable**
-- Tag used by the CLI: `v0.7.0`
+- Tag used by the CLI: `v0.8.0`
 - Local build: `D:\NEKO.OS\dist\ama_monster_os.neko-plugin` (Windows build; the
   CI asset is built on Linux, so the two packages are not byte-identical)
 - Market: **pending** — submit the GitHub Release to the stable channel
@@ -28,11 +29,11 @@ integration test.
   package built, and the payload hash was verified. The evidence files record
   `source_commit = eeedcb1`, `version = 0.6.12`, and `ref_name = v0.6.12`.
 
-## Publishing 0.7.0
+## Publishing 0.8.0
 
 1. Bump `[plugin].version` in `plugin.toml` to a number that has never been
    published, and update the version strings in README, DESIGN, docs headers,
-   i18n and tests (already done for 0.7.0).
+   i18n and tests (already done for 0.8.0).
 2. Run the release checks from the N.E.K.O source checkout:
 
    ```powershell
@@ -62,9 +63,9 @@ the GitHub repository. Follow the official flow:
 
 ## Version rules
 
-- Manifest version: `0.7.0`
-- Display version: `0.7.0`
-- Tag created by the CLI: `v0.7.0`
+- Manifest version: `0.8.0`
+- Display version: `0.8.0`
+- Tag created by the CLI: `v0.8.0`
 - Stable versions cannot be republished with the same number. Bump the version
   in `plugin.toml` for every later stable release.
 - The `0.6.x-beta` line stays beta history; never publish a beta tag to the
