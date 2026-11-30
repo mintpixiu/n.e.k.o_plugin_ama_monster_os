@@ -3,9 +3,8 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
-
-import pytest
 
 from theme_pack import (
     MAX_THEMES,
@@ -19,6 +18,20 @@ from theme_pack import (
     read_active_theme,
     write_active_theme,
 )
+
+
+@contextmanager
+def raises_theme(match: str = ""):
+    """Tiny stand-in for pytest.raises so the file has no third-party import."""
+
+    try:
+        yield
+    except ThemeError as exc:
+        if match and match not in str(exc):
+            raise AssertionError(f"expected {match!r} in {exc!r}") from exc
+        return
+    raise AssertionError("expected ThemeError")
+
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 96
 OGG = b"OggS" + b"0" * 96
@@ -107,7 +120,7 @@ def test_import_list_apply_export_delete_round_trip(tmp_path: Path) -> None:
 
 def test_rejects_path_traversal(tmp_path: Path) -> None:
     raw = _pack(_theme(), {"../evil.txt": b"x"})
-    with pytest.raises(ThemeError, match="非法的文件路径"):
+    with raises_theme("非法的文件路径"):
         load_pack(raw)
 
 
@@ -117,33 +130,33 @@ def test_rejects_duplicate_entries(tmp_path: Path) -> None:
         zf.writestr("theme.json", json.dumps(_theme()))
         zf.writestr("wall.png", PNG)
         zf.writestr("wall.png", PNG)
-    with pytest.raises(ThemeError, match="重复的文件"):
+    with raises_theme("重复的文件"):
         load_pack(buffer.getvalue())
 
 
 def test_rejects_extension_content_mismatch(tmp_path: Path) -> None:
     raw = _pack(_theme(), {"wall.png": OGG})
-    with pytest.raises(ThemeError, match="文件内容和扩展名不符"):
+    with raises_theme("文件内容和扩展名不符"):
         load_pack(raw)
 
 
 def test_rejects_invalid_id_and_format() -> None:
-    with pytest.raises(ThemeError, match="主题 id"):
+    with raises_theme("主题 id"):
         load_pack(_pack(_theme(id="Bad/Id")))
-    with pytest.raises(ThemeError, match="format"):
+    with raises_theme("format"):
         load_pack(_pack(_theme(format="other.pack")))
 
 
 def test_rejects_oversized_member() -> None:
     huge = PNG + b"0" * 1_300_000
     raw = _pack(_theme(), {"wall.png": huge})
-    with pytest.raises(ThemeError, match="文件过大"):
+    with raises_theme("文件过大"):
         load_pack(raw)
 
 
 def test_rejects_oversized_uncompressed_total() -> None:
     raw = _zip({"theme.json": json.dumps(_theme()).encode("utf-8"), "big.bin": b"\0" * (13 * 1024 * 1024)})
-    with pytest.raises(ThemeError, match="解压后过大"):
+    with raises_theme("解压后过大"):
         load_pack(raw)
 
 
@@ -152,7 +165,7 @@ def test_rejects_too_many_themes(tmp_path: Path) -> None:
     themes.mkdir()
     for index in range(MAX_THEMES):
         (themes / f"theme-{index}").mkdir()
-    with pytest.raises(ThemeError, match="上限"):
+    with raises_theme("上限"):
         install_pack(_pack(_theme()), themes)
 
 
